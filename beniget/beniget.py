@@ -385,6 +385,34 @@ class TypeParamScope(gast.stmt):
         return self.d == value.d
 
 
+def _is_constant_false(test):
+    """
+    Return True when a test is a literal that always evaluates to false.
+
+    >>> import ast
+    >>> _is_constant_false(ast.parse('False').body[0].value)
+    True
+    >>> _is_constant_false(ast.parse('0').body[0].value)
+    True
+    >>> _is_constant_false(ast.parse('[]').body[0].value)
+    True
+    >>> _is_constant_false(ast.parse('True').body[0].value)
+    False
+    >>> _is_constant_false(ast.parse('[1]').body[0].value)
+    False
+    """
+    module = pkg(test)
+    if isinstance(test, module.Constant):
+        return not test.value
+    if sys.version_info < (3, 8) and isinstance(test, module.NameConstant):
+        return not test.value
+    if isinstance(test, (module.List, module.Tuple, module.Set)):
+        return not test.elts
+    if isinstance(test, module.Dict):
+        return not test.keys
+    return False
+
+
 class DefUseChains(gast.NodeVisitor):
     """
     Module visitor that gathers two kinds of informations:
@@ -690,7 +718,12 @@ class DefUseChains(gast.NodeVisitor):
         ast = pkg(stmts[0])
         for stmt in stmts:
             self.visit(stmt)
-            if isinstance(stmt, (ast.Break, ast.Continue, ast.Raise)):
+            constant_false = (
+                isinstance(stmt, ast.Assert)
+                and _is_constant_false(stmt.test)
+            )
+            boundary = isinstance(stmt, (ast.Break, ast.Continue, ast.Raise))
+            if boundary or constant_false:
                 if not deadcode:
                     deadcode = True
                     self._deadcode += 1
