@@ -241,6 +241,18 @@ for _ in [1]:
         self.checkChains(code, ['message -> (message -> ())',
                                 'i -> (i -> ())', 'i -> ()'])
 
+    def test_assert_falsy_literal_dead_code(self):
+        for test in ('0', '0.0', "''", 'b""', 'None', '[]', '()', '{}'):
+            with self.subTest(test=test):
+                code = "i = 8\nassert {}\ni = 3\ni".format(test)
+                self.checkChains(code, ['i -> (i -> ())', 'i -> ()'])
+
+    def test_assert_truthy_literal_keeps_definitions(self):
+        for test in ('1', "'text'", '[0]', '(0,)', '{0: 0}', 'True'):
+            with self.subTest(test=test):
+                code = "i = 8\nassert {}\ni = 3\ni".format(test)
+                self.checkChains(code, ['i -> ()', 'i -> (i -> ())'])
+
     def test_other_assertions_keep_definitions(self):
         for test in ('True', 'condition', 'bool(False)'):
             with self.subTest(test=test):
