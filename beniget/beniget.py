@@ -449,6 +449,12 @@ class DefUseChains(gast.NodeVisitor):
         # stack of local identifiers, used to detect 'read before assign'
         self._precomputed_locals = []
 
+        # assignment expression targets already visited, per comprehension
+        # scope. PEP 572 binds those in the first non-comprehension scope, so
+        # the comprehension scope itself must not report them as unbound once
+        # the assignment has been seen.
+        self._comprehension_named_expr_targets = {}
+
         # stack of variable that were undefined when we met them, but that may
         # be defined in another path of the control flow (esp. in loop)
         self._undefs = []
@@ -616,7 +622,13 @@ class DefUseChains(gast.NodeVisitor):
         base_scope = next(scopes_iter)
         base_scope_is_TypeParamScope = isinstance(base_scope, TypeParamScope)
         defs = self._definitions[depth:]
-        if not self.invalid_name_lookup(name, base_scope, precomputed_locals, defs):
+        # A named expression already visited in this comprehension scope binds
+        # its target in the first non-comprehension scope (PEP 572), so the
+        # lookup must go on instead of reporting a local read before assignment.
+        named_expr_target = name in self._comprehension_named_expr_targets.get(
+            base_scope, ())
+        if named_expr_target or not self.invalid_name_lookup(
+                name, base_scope, precomputed_locals, defs):
 
             # fallback if a deleted node triggers a different kind of lookup
             fallback = self.lookup_may_fallback_to_globals(name, base_scope, defs)
@@ -1491,6 +1503,13 @@ class DefUseChains(gast.NodeVisitor):
         self.visit(node.value).add_user(dnode)
         if isinstance(node.target, pkg(node).Name):
             self.visit_Name(node.target, named_expr=True)
+            ast = pkg(node)
+            if self._scopes and isinstance(self._scopes[-1], (ast.ListComp,
+                                                             ast.SetComp,
+                                                             ast.DictComp,
+                                                             ast.GeneratorExp)):
+                self._comprehension_named_expr_targets.setdefault(
+                    self._scopes[-1], set()).add(node.target.id)
         return dnode
 
     def is_global(self, name):

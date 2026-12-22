@@ -1094,6 +1094,37 @@ class Example:
                                   'W: assignment expression cannot be used in a comprehension iterable expression at <unknown>:15:0',
                                   'W: assignment expression within a comprehension cannot be used in a class body at <unknown>:19:6'])
 
+    @skipIf(sys.version_info < (3, 8), 'Python 3.8 syntax')
+    def test_named_expr_comprehension_read_after_assignment(self):
+        # A named expression target is bound in the first non-comprehension
+        # scope (PEP 572), so reading it later in the same comprehension is
+        # not an unbound identifier.
+        code = 'xs = [1, -1, 2]\nys = [(z := y) + z for y in xs]'
+        self.checkChains(
+            code, ['xs -> (xs -> (<comprehension> -> (<ListComp> -> ())))',
+                   'z -> (z -> (<BinOp> -> (<ListComp> -> ())))',
+                   'ys -> ()']
+        )
+        self.check_message(code, [])
+
+    @skipIf(sys.version_info < (3, 8), 'Python 3.8 syntax')
+    def test_named_expr_comprehension_read_after_assignment_all_shapes(self):
+        for code in (
+            'xs = [1, -1, 2]\nys = [(z := y) + z for y in xs]',
+            'xs = [1, -1, 2]\nys = [y for y in xs if (z := y) and z > 0]',
+            'xs = [1, -1, 2]\nys = list((z := y) + z for y in xs)',
+            'xs = [1, -1, 2]\nys = {(z := y) + z for y in xs}',
+            'xs = [1, -1, 2]\nys = {y: (z := y) + z for y in xs}',
+        ):
+            self.check_message(code, [])
+
+    @skipIf(sys.version_info < (3, 8), 'Python 3.8 syntax')
+    def test_named_expr_comprehension_read_before_assignment(self):
+        # The if clause is evaluated before the element, so this read really
+        # happens before the assignment and must still be reported.
+        code = 'xs = [1, -1, 2]\nys = [(z := y) for y in xs if z > 0]'
+        self.check_message(code, ["W: unbound identifier 'z'"])
+
     def test_annotation_unbound(self):
         code = '''
 def f(x:f) -> f: # 'f' annotations are unbound
